@@ -1,0 +1,30 @@
+# 3 stateless service replicas behind nginx, all sharing one Redis.
+# Try:  docker compose up --build
+#       docker compose run --rm loadtest -urls http://nginx/api/ping -c 50 -d 10s -expect-rate 100 -expect-burst 100
+services:
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+
+  app1: &app
+    build: .
+    depends_on: [redis]
+    command: ["-backend", "redis", "-redis", "redis:6379", "-rate", "100", "-burst", "100", "-trust-proxy", "-name", "app1"]
+  app2:
+    <<: *app
+    command: ["-backend", "redis", "-redis", "redis:6379", "-rate", "100", "-burst", "100", "-trust-proxy", "-name", "app2"]
+  app3:
+    <<: *app
+    command: ["-backend", "redis", "-redis", "redis:6379", "-rate", "100", "-burst", "100", "-trust-proxy", "-name", "app3"]
+
+  nginx:
+    image: nginx:alpine
+    depends_on: [app1, app2, app3]
+    ports: ["8080:80"]
+    volumes: ["./deploy/nginx.conf:/etc/nginx/nginx.conf:ro"]
+
+  loadtest:
+    build: .
+    entrypoint: ["loadtest"]
+    profiles: ["tools"]
+    depends_on: [nginx]
